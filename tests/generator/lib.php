@@ -88,8 +88,6 @@ class mod_scheduler_generator extends testing_module_generator {
                 $slot->schedulerid = $id;
                 $slot->starttime = $time;
                 $slot->duration = 10;
-                $slot->teacherid = isset($options['slotteachers'][$slotkey]) ?
-                    $options['slotteachers'][$slotkey] : 2; // Admin user as default.
                 $slot->appointmentlocation = 'Test Loc';
                 $slot->timemodified = time();
                 $slot->notes = '';
@@ -98,6 +96,13 @@ class mod_scheduler_generator extends testing_module_generator {
                 $slot->emaildate = 0;
                 $slot->hideuntil = 0;
                 $slotid = $DB->insert_record('scheduler_slots', $slot);
+
+                $teacherids = isset($options['slotteachers'][$slotkey]) ?
+                    (array) $options['slotteachers'][$slotkey] : [2]; // Admin user as default.
+                foreach ($teacherids as $teacherid) {
+                    $DB->insert_record('scheduler_slot_teacher',
+                            (object) array('slotid' => $slotid, 'teacherid' => $teacherid));
+                }
 
                 if (isset($options['slotstudents'][$slotkey])) {
                     $students = (array)$options['slotstudents'][$slotkey];
@@ -129,8 +134,11 @@ class mod_scheduler_generator extends testing_module_generator {
 
         $scheduler = \mod_scheduler\model\scheduler::load_by_coursemodule_id($data['schedulerid']);
 
+        // teacherid may be a single id, or a comma-separated list of ids (e.g. from the Behat generator).
+        $teacherids = is_array($data['teacherid']) ? $data['teacherid'] : explode(',', (string) $data['teacherid']);
+
         $slot = new \mod_scheduler\model\slot($scheduler);
-        $slot->teacherid = $data['teacherid'];
+        $slot->set_teacherids($teacherids);
         $slot->starttime = $data['starttime'];
         $slot->duration = $data['duration'];
         $slot->appointmentlocation = isset($data['location']) ? $data['location'] : '';

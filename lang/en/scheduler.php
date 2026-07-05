@@ -72,13 +72,15 @@ $string['search:activity'] = 'Scheduler - activity information';
 
 $string['privacy:metadata:scheduler_slots'] = 'Represents one slot in a scheduler';
 
-$string['privacy:metadata:scheduler_slots:teacherid'] = 'Teacher associated with the slot';
 $string['privacy:metadata:scheduler_slots:starttime'] = 'Start time of the slot';
 $string['privacy:metadata:scheduler_slots:duration'] = 'Duration of the slot in minutes';
 $string['privacy:metadata:scheduler_slots:appointmentlocation'] = 'Appointment location';
 $string['privacy:metadata:scheduler_slots:notes'] = 'Notes about the slot';
 $string['privacy:metadata:scheduler_slots:notesformat'] = "Format of the notes";
 $string['privacy:metadata:scheduler_slots:exclusivity'] = "Maximum number of students on the slot";
+
+$string['privacy:metadata:scheduler_slot_teacher'] = 'Represents a teacher assigned to a slot';
+$string['privacy:metadata:scheduler_slot_teacher:teacherid'] = 'Teacher associated with the slot';
 
 $string['privacy:metadata:scheduler_appointment'] = 'Represents a student appointment in a scheduler';
 

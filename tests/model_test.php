@@ -28,6 +28,7 @@ defined('MOODLE_INTERNAL') || die();
 
 use \mod_scheduler\model\scheduler;
 use \mod_scheduler\model\appointment_factory;
+use \mod_scheduler\model\teacher_factory;
 
 global $CFG;
 require_once($CFG->dirroot . '/mod/scheduler/locallib.php');
@@ -150,6 +151,62 @@ class model_test extends \advanced_testcase {
         $this->assertTrue($appobj->is_attended());
         $this->assertEquals(-7, $appobj->grade);
 
+    }
+
+    /**
+     * Test the "teacher" data object and the corresponding slot methods
+     * for managing the list of teachers assigned to a slot.
+     *
+     * @covers \mod_scheduler\model\slot::set_teacherids
+     * @covers \mod_scheduler\model\slot::get_teacherids
+     * @covers \mod_scheduler\model\slot::get_teachers
+     * @covers \mod_scheduler\model\slot::is_teacher
+     */
+    public function test_teacher() {
+
+        $instance = scheduler::load_by_coursemodule_id($this->moduleid);
+        $slot = array_values($instance->get_slots())[0];
+        $factory = new teacher_factory($slot);
+
+        $teacher1 = $this->getDataGenerator()->create_user();
+        $teacher2 = $this->getDataGenerator()->create_user();
+
+        $this->assertSame([], $slot->get_teacherids());
+        $this->assertFalse($slot->is_teacher($teacher1->id));
+
+        $slot->set_teacherids([$teacher1->id, $teacher2->id]);
+        $slot->save();
+
+        $this->assertEqualsCanonicalizing([$teacher1->id, $teacher2->id], $slot->get_teacherids());
+        $this->assertTrue($slot->is_teacher($teacher1->id));
+        $this->assertTrue($slot->is_teacher($teacher2->id));
+
+        $teachers = $slot->get_teachers();
+        $this->assertEqualsCanonicalizing([$teacher1->id, $teacher2->id], array_keys($teachers));
+        $this->assertEquals(fullname($teacher1), fullname($teachers[$teacher1->id]));
+
+        // Replacing the set of teachers drops the previous assignment entirely.
+        $slot->set_teacherids([$teacher2->id]);
+        $slot->save();
+
+        $this->assertEquals([$teacher2->id], $slot->get_teacherids());
+        $this->assertFalse($slot->is_teacher($teacher1->id));
+
+        // The teacher_factory follows the same create-from-id pattern as appointment_factory.
+        $teacherrecordid = array_keys($this->getdb_scheduler_slot_teacher($slot->get_id()))[0];
+        $teacherobj = $factory->create_from_id($teacherrecordid);
+        $this->assertEquals($teacher2->id, $teacherobj->teacherid);
+    }
+
+    /**
+     * Small helper to fetch scheduler_slot_teacher rows for a slot, keyed by id.
+     *
+     * @param int $slotid
+     * @return array
+     */
+    private function getdb_scheduler_slot_teacher($slotid) {
+        global $DB;
+        return $DB->get_records('scheduler_slot_teacher', array('slotid' => $slotid));
     }
 
 }

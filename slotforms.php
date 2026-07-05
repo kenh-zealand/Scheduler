@@ -106,7 +106,7 @@ abstract class scheduler_slotform_base extends moodleform {
         $mform->setDefault('appointmentlocation', $this->scheduler->get_last_location($USER));
         $mform->addHelpButton('appointmentlocation', 'location', 'scheduler');
 
-        // Choose the teacher (if allowed).
+        // Choose the teacher(s) (if allowed).
         if (has_capability('mod/scheduler:canscheduletootherteachers', $this->scheduler->get_context())) {
             $teachername = s($this->scheduler->get_teacher_name());
             $teachers = $this->scheduler->get_available_teachers();
@@ -115,17 +115,18 @@ abstract class scheduler_slotform_base extends moodleform {
                 foreach ($teachers as $teacher) {
                     $teachersmenu[$teacher->id] = fullname($teacher);
                 }
-                $mform->addElement('select', 'teacherid', $teachername, $teachersmenu);
-                $mform->addRule('teacherid', get_string('noteacherforslot', 'scheduler'), 'required');
-                $mform->setDefault('teacherid', $USER->id);
+                $teacherselect = $mform->addElement('select', 'teacherids', $teachername, $teachersmenu);
+                $teacherselect->setMultiple(true);
+                $mform->addRule('teacherids', get_string('noteacherforslot', 'scheduler'), 'required');
+                $mform->setDefault('teacherids', array($USER->id));
             } else {
-                $mform->addElement('static', 'teacherid', $teachername, get_string('noteachershere', 'scheduler', $teachername));
+                $mform->addElement('static', 'teacherids', $teachername, get_string('noteachershere', 'scheduler', $teachername));
             }
-            $mform->addHelpButton('teacherid', 'bookwithteacher', 'scheduler');
+            $mform->addHelpButton('teacherids', 'bookwithteacher', 'scheduler');
         } else {
-            $mform->addElement('hidden', 'teacherid');
-            $mform->setDefault('teacherid', $USER->id);
-            $mform->setType('teacherid', PARAM_INT);
+            $mform->addElement('hidden', 'teacherids');
+            $mform->setDefault('teacherids', $USER->id);
+            $mform->setType('teacherids', PARAM_INT);
         }
 
     }
@@ -353,11 +354,15 @@ class scheduler_editslot_form extends scheduler_slotform_base {
             }
         }
 
-        if (!isset($data['ignoreconflicts'])) {
+        // The multi-select is absent from the submission when empty, and the static
+        // "no teachers available" variant submits nothing either.
+        $conflictteachers = array_filter((array) ($data['teacherids'] ?? []));
+
+        if (!isset($data['ignoreconflicts']) && $conflictteachers) {
             /* Avoid overlapping slots by warning the user */
             $conflicts = $this->scheduler->get_conflicts(
                             $data['starttime'], $data['starttime'] + $data['duration'] * 60,
-                            $data['teacherid'], 0, SCHEDULER_ALL, $this->slotid);
+                            $conflictteachers, 0, SCHEDULER_ALL, $this->slotid);
 
             if (count($conflicts) > 0) {
 
@@ -386,6 +391,12 @@ class scheduler_editslot_form extends scheduler_slotform_base {
 
         $data = $slot->get_data();
         $data->exclusivityenable = ($data->exclusivity > 0);
+        if (has_capability('mod/scheduler:canscheduletootherteachers', $context)) {
+            // Multi-select element: takes the full list of assigned teachers.
+            $data->teacherids = $slot->get_teacherids();
+        }
+        // Otherwise teacherids is a scalar hidden element which cannot hold a list;
+        // leave its default ($USER->id) - save_slot() will not change the teachers anyway.
 
         $data = file_prepare_standard_editor($data, "notes", $this->noteoptions, $context,
                 'mod_scheduler', 'slotnote', $slot->id);
@@ -446,7 +457,14 @@ class scheduler_editslot_form extends scheduler_slotform_base {
         $slot->starttime = $data->starttime;
         $slot->duration = $data->duration;
         $slot->exclusivity = $data->exclusivityenable ? $data->exclusivity : 0;
-        $slot->teacherid = $data->teacherid;
+        if (!empty($data->teacherids)
+                && (has_capability('mod/scheduler:canscheduletootherteachers', $context) || !$slotid)) {
+            // The list of teachers can only be changed by users who are allowed to schedule other
+            // teachers. Otherwise (e.g., a plain teacher editing their own slot), the existing
+            // teacher(s) of the slot are left untouched, so a co-teacher is never dropped silently.
+            // An empty submission (static "no teachers available" element) must not wipe the list either.
+            $slot->set_teacherids((array) $data->teacherids);
+        }
         $slot->appointmentlocation = $data->appointmentlocation;
         $slot->hideuntil = $data->hideuntil;
         $slot->emaildate = $data->emaildate;

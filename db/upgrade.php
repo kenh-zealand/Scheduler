@@ -367,5 +367,64 @@ function xmldb_scheduler_upgrade($oldversion=0) {
         upgrade_mod_savepoint(true, 2022120200, 'scheduler');
     }
 
+    if ($oldversion < 2026070200) {
+
+        // Define table scheduler_slot_teacher to be created.
+        $table = new xmldb_table('scheduler_slot_teacher');
+
+        // Adding fields to table scheduler_slot_teacher.
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '11', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('slotid', XMLDB_TYPE_INTEGER, '11', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('teacherid', XMLDB_TYPE_INTEGER, '11', null, XMLDB_NOTNULL, null, null);
+
+        // Adding keys to table scheduler_slot_teacher.
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+
+        // Adding indexes to table scheduler_slot_teacher.
+        $table->add_index('slotid', XMLDB_INDEX_NOTUNIQUE, ['slotid']);
+        $table->add_index('teacherid', XMLDB_INDEX_NOTUNIQUE, ['teacherid']);
+        $table->add_index('slotid-teacherid', XMLDB_INDEX_UNIQUE, ['slotid', 'teacherid']);
+
+        // Conditionally launch create table for scheduler_slot_teacher.
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Migrate the existing single teacher per slot into the new many-to-many table.
+        // The step is not transactional (DDL commits implicitly on MySQL), so it must be
+        // safe to re-run after a mid-step failure: skip rows that were already migrated,
+        // and skip entirely once the old column has been dropped.
+        $table = new xmldb_table('scheduler_slots');
+        $field = new xmldb_field('teacherid');
+        if ($dbman->field_exists($table, $field)) {
+            $DB->execute("
+                INSERT INTO {scheduler_slot_teacher} (slotid, teacherid)
+                SELECT s.id, s.teacherid FROM {scheduler_slots} s
+                 WHERE s.teacherid > 0
+                       AND NOT EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st
+                                        WHERE st.slotid = s.id AND st.teacherid = s.teacherid)
+            ");
+        }
+
+        // Define index schedulerid-teacherid (not unique) to be dropped form scheduler_slots.
+        $index = new xmldb_index('schedulerid-teacherid', XMLDB_INDEX_NOTUNIQUE, ['schedulerid', 'teacherid']);
+
+        // Conditionally launch drop index schedulerid-teacherid.
+        if ($dbman->index_exists($table, $index)) {
+            $dbman->drop_index($table, $index);
+        }
+
+        // Define field teacherid to be dropped from scheduler_slots.
+        $field = new xmldb_field('teacherid');
+
+        // Conditionally launch drop field teacherid.
+        if ($dbman->field_exists($table, $field)) {
+            $dbman->drop_field($table, $field);
+        }
+
+        // Scheduler savepoint reached.
+        upgrade_mod_savepoint(true, 2026070200, 'scheduler');
+    }
+
     return true;
 }

@@ -97,7 +97,7 @@ switch ($subpage) {
             s.id = a.slotid
             WHERE
             s.schedulerid = ? AND
-            s.teacherid = ? AND
+            EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st WHERE st.slotid = s.id AND st.teacherid = ?) AND
             a.attended IS NULL
             ';
         $freeowned = $DB->count_records_sql($sql, array($scheduler->id, $USER->id));
@@ -113,7 +113,7 @@ switch ($subpage) {
             s.id = a.slotid
             WHERE
             s.schedulerid = ? AND
-            s.teacherid != ? AND
+            NOT EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st WHERE st.slotid = s.id AND st.teacherid = ?) AND
             a.attended IS NULL
             ';
         $freenotowned = $DB->count_records_sql($sql, array($scheduler->id, $USER->id));
@@ -174,9 +174,10 @@ switch ($subpage) {
         break;
     case 'staffbreakdown':
         // Display break down by member of staff.
-        $sql = "SELECT s.teacherid,
+        $sql = "SELECT st.teacherid,
                        SUM(s.duration) as totaltime
                   FROM {scheduler_slots} s
+                  JOIN {scheduler_slot_teacher} st ON st.slotid = s.id
              LEFT JOIN {scheduler_appointment} a
                     ON a.slotid = s.id
                  WHERE
@@ -187,7 +188,7 @@ switch ($subpage) {
             $sql .= " AND EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = a.studentid AND gm.groupid = :gid)";
             $params['gid'] = $currentgroupid;
         }
-        $sql .= " GROUP BY s.teacherid";
+        $sql .= " GROUP BY st.teacherid";
         if ($statrecords = $DB->get_records_sql($sql, $params)) {
             $table = new html_table();
             $table->width = '70%';
@@ -261,7 +262,9 @@ switch ($subpage) {
             s.schedulerid = :sid";
         $params = array('sid' => $scheduler->id);
         if ($currentgroupid > 0) {
-            $sql .= " AND EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.userid = s.teacherid AND gm.groupid = :gid)";
+            $sql .= " AND EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st
+                                   JOIN {groups_members} gm ON gm.userid = st.teacherid
+                                  WHERE st.slotid = s.id AND gm.groupid = :gid)";
             $params['gid'] = $currentgroupid;
         }
         $sql .= " GROUP BY s.starttime

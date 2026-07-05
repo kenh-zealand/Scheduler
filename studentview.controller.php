@@ -113,12 +113,13 @@ function scheduler_book_slot($scheduler, $slotid, $userid, $groupid, $mform, $fo
 
         \mod_scheduler\event\booking_added::create_from_slot($slot)->trigger();
 
-        // Notify the teacher.
+        // Notify the teacher(s).
         if ($scheduler->allownotifications) {
             $student = $DB->get_record('user', array('id' => $appointment->studentid), '*', MUST_EXIST);
-            $teacher = $DB->get_record('user', array('id' => $slot->teacherid), '*', MUST_EXIST);
-            scheduler_messenger::send_slot_notification($slot, 'bookingnotification', 'applied',
-                    $student, $teacher, $teacher, $student, $COURSE);
+            foreach ($slot->get_teachers() as $teacher) {
+                scheduler_messenger::send_slot_notification($slot, 'bookingnotification', 'applied',
+                        $student, $teacher, $teacher, $student, $COURSE);
+            }
         }
     }
     $slot->save();
@@ -291,12 +292,13 @@ if ($action == 'cancelbooking') {
         if ($appointment = $slot->get_student_appointment($userid)) {
             $scheduler->delete_appointment($appointment->id);
 
-            // Notify the teacher.
+            // Notify the teacher(s).
             if ($scheduler->allownotifications) {
                 $student = $DB->get_record('user', array('id' => $USER->id));
-                $teacher = $DB->get_record('user', array('id' => $slot->teacherid));
-                scheduler_messenger::send_slot_notification($slot, 'bookingnotification', 'cancelled',
-                                                            $student, $teacher, $teacher, $student, $COURSE);
+                foreach ($slot->get_teachers() as $teacher) {
+                    scheduler_messenger::send_slot_notification($slot, 'bookingnotification', 'cancelled',
+                                                                $student, $teacher, $teacher, $student, $COURSE);
+                }
             }
             \mod_scheduler\event\booking_removed::create_from_slot($slot)->trigger();
         }

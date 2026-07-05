@@ -44,10 +44,12 @@ abstract class slot_base extends \core\event\base {
      * @return array
      */
     protected static function base_data(\mod_scheduler\model\slot $slot) {
+        $teacherids = $slot->get_teacherids();
         return array(
             'context' => $slot->get_scheduler()->get_context(),
             'objectid' => $slot->id,
-            'relateduserid' => $slot->teacherid
+            // Moodle events only support a single related user; use the first teacher assigned to the slot.
+            'relateduserid' => $teacherids ? $teacherids[0] : 0
         );
     }
 

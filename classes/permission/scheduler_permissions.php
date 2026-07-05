@@ -52,7 +52,7 @@ class scheduler_permissions extends permissions_manager {
         if ($this->has_any_capability(['manageallappointments', 'canseeotherteachersbooking'])) {
             return true;
         } else if ($this->has_any_capability(['manage', 'attend'])) {
-            return $this->userid == $slot->teacherid;
+            return $slot->is_teacher($this->userid);
         } else {
             return false;
         }
@@ -68,7 +68,7 @@ class scheduler_permissions extends permissions_manager {
         if ($this->has_capability('manageallappointments')) {
             return true;
         } else if ($this->has_capability('manage')) {
-            return $this->userid == $slot->teacherid;
+            return $slot->is_teacher($this->userid);
         } else {
             return false;
         }
@@ -110,7 +110,7 @@ class scheduler_permissions extends permissions_manager {
     public function can_see_appointment(\mod_scheduler\model\appointment $app) {
         if ($this->has_any_capability(['manageallappointments', 'canseeotherteachersbooking'])) {
             return true;
-        } else if ($this->has_capability('attend') && $this->userid == $app->get_slot()->teacherid) {
+        } else if ($this->has_capability('attend') && $app->get_slot()->is_teacher($this->userid)) {
             return true;
         } else if ($this->has_capability('appoint') && $this->userid == $app->studentid) {
             return true;
@@ -129,7 +129,7 @@ class scheduler_permissions extends permissions_manager {
         if ($this->has_any_capability(['manageallappointments', 'editallgrades'])) {
             return true;
         } else {
-            return $this->userid == $app->get_slot()->teacherid;
+            return $app->get_slot()->is_teacher($this->userid);
         }
     }
 
@@ -143,7 +143,7 @@ class scheduler_permissions extends permissions_manager {
         if ($this->has_any_capability(['manageallappointments', 'editallattended'])) {
             return true;
         } else {
-            return $this->userid == $app->get_slot()->teacherid;
+            return $app->get_slot()->is_teacher($this->userid);
         }
     }
 
@@ -157,7 +157,7 @@ class scheduler_permissions extends permissions_manager {
         if ($this->has_any_capability(['manageallappointments', 'editallnotes'])) {
             return true;
         } else {
-            return $this->userid == $app->get_slot()->teacherid;
+            return $app->get_slot()->is_teacher($this->userid);
         }
     }
 

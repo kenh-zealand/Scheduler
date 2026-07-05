@@ -118,6 +118,27 @@ class mvc_child_list {
     }
 
     /**
+     * Seed the list from records that have already been fetched elsewhere
+     * (e.g. in one batch query covering many parents), avoiding a per-parent query.
+     * Has no effect if the children have already been loaded.
+     *
+     * @param \stdClass[] $childrecs records from the child table belonging to this parent
+     */
+    public function preload(array $childrecs) {
+        if (!is_null($this->children)) {
+            return; // Children already loaded.
+        }
+        $this->children = array();
+        $cnt = 0;
+        foreach ($childrecs as $rec) {
+            $child = $this->childfactory->create_child_from_record($rec, $this->parentmodel);
+            $this->children[$rec->id] = $child;
+            $cnt++;
+        }
+        $this->childcount = $cnt;
+    }
+
+    /**
      * Return a child record by its id
      *
      * @param int $id

@@ -47,6 +47,10 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
             $slot = new restore_path_element('scheduler_slot', '/activity/scheduler/slots/slot');
             $paths[] = $slot;
 
+            $teacher = new restore_path_element('scheduler_slot_teacher',
+                                                    '/activity/scheduler/slots/slot/teachers/teacher');
+            $paths[] = $teacher;
+
             $appointment = new restore_path_element('scheduler_appointment',
                                                     '/activity/scheduler/slots/slot/appointments/appointment');
             $paths[] = $appointment;
@@ -105,10 +109,39 @@ class restore_scheduler_activity_structure_step extends restore_activity_structu
         $data->emaildate = $this->apply_date_offset($data->emaildate);
         $data->hideuntil = $this->apply_date_offset($data->hideuntil);
 
-        $data->teacherid = $this->get_mappingid('user', $data->teacherid);
+        // Backups created before the multi-teacher change carry a single teacherid
+        // on the slot element instead of a <teachers> subtree.
+        $legacyteacherid = 0;
+        if (isset($data->teacherid)) {
+            $legacyteacherid = $this->get_mappingid('user', $data->teacherid);
+            unset($data->teacherid);
+        }
 
         $newitemid = $DB->insert_record('scheduler_slots', $data);
         $this->set_mapping('scheduler_slot', $oldid, $newitemid, true);
+
+        if ($legacyteacherid) {
+            $DB->insert_record('scheduler_slot_teacher',
+                    (object) array('slotid' => $newitemid, 'teacherid' => $legacyteacherid));
+        }
+    }
+
+    /**
+     * process_scheduler_slot_teacher
+     *
+     * @param stdClass $data
+     */
+    protected function process_scheduler_slot_teacher($data) {
+        global $DB;
+
+        $data = (object)$data;
+
+        $data->slotid = $this->get_new_parentid('scheduler_slot');
+        $data->teacherid = $this->get_mappingid('user', $data->teacherid);
+
+        if ($data->teacherid) {
+            $DB->insert_record('scheduler_slot_teacher', $data);
+        }
     }
 
     /**

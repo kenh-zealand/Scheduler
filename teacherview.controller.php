@@ -46,9 +46,10 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
     $couldnotcreateslots = '';
     $startfrom = $data->rangestart + ($data->starthour * 60 + $data->startminute) * 60;
     $endat = $data->rangestart + ($data->endhour * 60 + $data->endminute) * 60;
+    $teacherids = array_filter((array) ($data->teacherids ?? []));
+
     $slot = new stdClass();
     $slot->schedulerid = $scheduler->id;
-    $slot->teacherid = $data->teacherid;
     $slot->appointmentlocation = $data->appointmentlocation;
     $slot->exclusivity = $data->exclusivityenable ? $data->exclusivity : 0;
     if ($data->divide) {
@@ -95,7 +96,7 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
             }
             while ($slot->starttime <= $data->timeend - $slot->duration * 60) {
                 $conflicts = $scheduler->get_conflicts($data->timestart, $data->timestart + $slot->duration * 60,
-                                                       $data->teacherid, 0, SCHEDULER_ALL);
+                                                       $teacherids, 0, SCHEDULER_ALL);
                 $resolvable = (boolean) $data->forcewhenoverlap;
                 foreach ($conflicts as $conflict) {
                     $resolvable = $resolvable
@@ -125,6 +126,10 @@ function scheduler_action_doaddsession($scheduler, $formdata, moodle_url $return
                 }
                 if (!$conflicts || $resolvable) {
                     $slotid = $DB->insert_record('scheduler_slots', $slot, true, true);
+                    foreach ($teacherids as $teacherid) {
+                        $DB->insert_record('scheduler_slot_teacher',
+                                (object) array('slotid' => $slotid, 'teacherid' => $teacherid));
+                    }
                     $slotobj = $scheduler->get_slot($slotid);
                     \mod_scheduler\event\slot_added::create_from_slot($slotobj)->trigger();
                     $countslots++;
@@ -275,14 +280,15 @@ switch ($action) {
         }
         // Notify the student.
         if ($scheduler->allownotifications) {
+            include_once($CFG->dirroot.'/mod/scheduler/mailtemplatelib.php');
+            $teachers = $slot->get_teachers();
             foreach ($oldstudents as $oldstudent) {
-                include_once($CFG->dirroot.'/mod/scheduler/mailtemplatelib.php');
-
                 $student = $DB->get_record('user', array('id' => $oldstudent));
-                $teacher = $DB->get_record('user', array('id' => $slot->teacherid));
 
-                scheduler_messenger::send_slot_notification($slot, 'bookingnotification', 'teachercancelled',
-                                        $teacher, $student, $teacher, $student, $COURSE);
+                foreach ($teachers as $teacher) {
+                    scheduler_messenger::send_slot_notification($slot, 'bookingnotification', 'teachercancelled',
+                                            $teacher, $student, $teacher, $student, $COURSE);
+                }
             }
         }
 
@@ -342,7 +348,6 @@ switch ($action) {
 
         $slot = new stdClass();
         $slot->schedulerid = $scheduler->id;
-        $slot->teacherid = $USER->id;
         $slot->starttime = time();
         $slot->duration = $scheduler->defaultslotduration;
         $slot->exclusivity = 1;
@@ -353,6 +358,7 @@ switch ($action) {
         $slot->emaildate = 0;
         $slot->timemodified = time();
         $slotid = $DB->insert_record('scheduler_slots', $slot);
+        $DB->insert_record('scheduler_slot_teacher', (object) array('slotid' => $slotid, 'teacherid' => $USER->id));
 
         $appointment = new stdClass();
         $appointment->slotid = $slotid;

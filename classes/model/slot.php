@@ -38,6 +38,11 @@ class slot extends mvc_child_record_model {
     protected $appointments;
 
     /**
+     * @var mvc_child_list list of teachers assigned to this slot
+     */
+    protected $teachers;
+
+    /**
      * get_table
      *
      * @return string
@@ -59,6 +64,8 @@ class slot extends mvc_child_record_model {
         $this->data->schedulerid = $scheduler->get_id();
         $this->appointments = new mvc_child_list($this, 'scheduler_appointment', 'slotid',
                                                  new appointment_factory($this));
+        $this->teachers = new mvc_child_list($this, 'scheduler_slot_teacher', 'slotid',
+                                                 new teacher_factory($this));
     }
 
     /**
@@ -80,6 +87,7 @@ class slot extends mvc_child_record_model {
         $this->data->schedulerid = $this->get_parent()->get_id();
         parent::save();
         $this->appointments->save_children();
+        $this->teachers->save_children();
         $this->update_calendar();
     }
 
@@ -150,17 +158,81 @@ class slot extends mvc_child_record_model {
     }
 
     /**
-     * Return the teacher object
+     * Return the ids of all teachers assigned to this slot.
      *
-     * @return \stdClass
+     * @return int[]
      */
-    public function get_teacher() {
+    public function get_teacherids() {
+        return array_values(array_map(function($teacher) {
+            return $teacher->teacherid;
+        }, $this->teachers->get_children()));
+    }
+
+    /**
+     * @var \stdClass[]|null memoized user records of the teachers assigned to this slot
+     */
+    private $teacherusers = null;
+
+    /**
+     * Return the user objects of all teachers assigned to this slot.
+     *
+     * @return \stdClass[]
+     */
+    public function get_teachers() {
         global $DB;
-        if ($this->data->teacherid) {
-            return $DB->get_record('user', array('id' => $this->data->teacherid), '*', MUST_EXIST);
-        } else {
-            return new \stdClass();
+        if (is_null($this->teacherusers)) {
+            $teacherids = $this->get_teacherids();
+            $this->teacherusers = $teacherids ? $DB->get_records_list('user', 'id', $teacherids) : array();
         }
+        return $this->teacherusers;
+    }
+
+    /**
+     * Is the given user one of the teachers assigned to this slot?
+     *
+     * @param int $userid
+     * @return bool
+     */
+    public function is_teacher($userid) {
+        return in_array($userid, $this->get_teacherids());
+    }
+
+    /**
+     * Replace the set of teachers assigned to this slot.
+     *
+     * Existing assignments that are kept are left untouched (mvc_child_list saves new
+     * children before deleting removed ones, so re-creating an unchanged assignment
+     * would violate the unique slotid-teacherid index).
+     *
+     * @param int[] $teacherids
+     */
+    public function set_teacherids(array $teacherids) {
+        $teacherids = array_unique(array_filter(array_map('intval', $teacherids)));
+        $keptids = array();
+        foreach ($this->teachers->get_children() as $existing) {
+            if (in_array($existing->teacherid, $teacherids)) {
+                $keptids[] = $existing->teacherid;
+            } else {
+                $this->teachers->remove_child($existing);
+            }
+        }
+        foreach ($teacherids as $teacherid) {
+            if (!in_array($teacherid, $keptids)) {
+                $newteacher = $this->teachers->create_child();
+                $newteacher->teacherid = $teacherid;
+            }
+        }
+        $this->teacherusers = null;
+    }
+
+    /**
+     * Seed the list of teacher assignments from records that have already been fetched
+     * (e.g. in a single batch query for a page of slots), avoiding one query per slot.
+     *
+     * @param \stdClass[] $records scheduler_slot_teacher records for this slot
+     */
+    public function preload_teachers(array $records) {
+        $this->teachers->preload($records);
     }
 
     /**
@@ -317,6 +389,7 @@ class slot extends mvc_child_record_model {
      */
     public function delete() {
         $this->appointments->delete_children();
+        $this->teachers->delete_children();
         $this->clear_calendar();
         $fs = get_file_storage();
         $fs->delete_area_files($this->get_scheduler()->get_context()->id, 'mod_scheduler', 'slotnote', $this->get_id());
@@ -388,7 +461,11 @@ class slot extends mvc_child_record_model {
             }
         }
 
-        $teacher = $DB->get_record('user', array('id' => $this->teacherid));
+        $teachers = $this->get_teachers();
+        $teachernames = array();
+        foreach ($teachers as $teacher) {
+            $teachernames[] = fullname($teacher);
+        }
         $students = $DB->get_records_list('user', 'id', $studentids);
         $studentnames = array();
         foreach ($students as $student) {
@@ -415,7 +492,8 @@ class slot extends mvc_child_record_model {
         // Update student events.
 
         $studentevent = clone($baseevent);
-        $studenteventname = get_string('meetingwith', 'scheduler').' '.$scheduler->get_teacher_name().', '.fullname($teacher);
+        $studenteventname = get_string('meetingwith', 'scheduler').' '.$scheduler->get_teacher_name().', '.
+                        implode(', ', $teachernames);
         $studentevent->name = shorten_text($studenteventname, 200);
 
         $this->update_calendar_events( $this->get_student_eventtype(), $studentids, $studentevent);
@@ -425,7 +503,7 @@ class slot extends mvc_child_record_model {
         $teacherids = array();
         $teacherevent = clone($baseevent);
         if (count($studentids) > 0) {
-            $teacherids[] = $teacher->id;
+            $teacherids = $this->get_teacherids();
             if (count($studentids) > 1) {
                 $teachereventname = get_string('meetingwithplural', 'scheduler').' '.
                                 get_string('students', 'scheduler').', '.implode(', ', $studentnames);

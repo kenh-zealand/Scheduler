@@ -135,14 +135,16 @@ $sql = "SELECT a.id AS id,
                {scheduler} sc,
                {scheduler_appointment} a,
                {scheduler_slots} s,
+               {scheduler_slot_teacher} st,
                {user} u1,
                {user} u2
          WHERE c.id = sc.course AND
                sc.id = s.schedulerid AND
                a.slotid = s.id AND
                u1.id = a.studentid AND
-               u2.id = s.teacherid AND
-               s.teacherid = :teacherid ".
+               st.slotid = s.id AND
+               u2.id = st.teacherid AND
+               st.teacherid = :teacherid ".
                $scopecond;
 
 $sqlcount =
@@ -150,11 +152,13 @@ $sqlcount =
           FROM {course} c,
                {scheduler} sc,
                {scheduler_appointment} a,
-               {scheduler_slots} s
+               {scheduler_slots} s,
+               {scheduler_slot_teacher} st
          WHERE c.id = sc.course AND
                sc.id = s.schedulerid AND
                a.slotid = s.id AND
-               s.teacherid = :teacherid ".
+               st.slotid = s.id AND
+               st.teacherid = :teacherid ".
                $scopecond;
 
 $numrecords = $DB->count_records_sql($sqlcount, $params);

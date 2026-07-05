@@ -51,13 +51,20 @@ class behat_mod_scheduler_generator extends behat_generator_base {
     }
 
     /**
-     * Get the teacher user ID using a user idnumber.
+     * Get the teacher user ID(s) using one or more comma-separated user idnumbers.
+     *
+     * A slot can have several teachers assigned; provide a comma-separated list of
+     * user idnumbers (e.g. "teacher1, teacher2") to assign more than one.
      *
      * @param string $idnumber
-     * @return int The user id
+     * @return string comma-separated list of user ids
      */
-    protected function get_teacher_id(string $idnumber): int {
-        return $this->get_user_id($idnumber);
+    protected function get_teacher_id(string $idnumber): string {
+        $idnumbers = array_map('trim', explode(',', $idnumber));
+        $userids = array_map(function($idnumber) {
+            return $this->get_user_id($idnumber);
+        }, $idnumbers);
+        return implode(',', $userids);
     }
 
     /**

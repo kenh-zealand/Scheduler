@@ -394,7 +394,7 @@ $actionurl = new moodle_url($viewurl, array('sesskey' => sesskey()));
 
 $inactive = array();
 if ($DB->count_records('scheduler_slots', array('schedulerid' => $scheduler->id)) <=
-         $DB->count_records('scheduler_slots', array('schedulerid' => $scheduler->id, 'teacherid' => $USER->id)) ) {
+         $scheduler->count_slots_for_teacher($USER->id)) {
     // We are alone in this scheduler.
     $inactive[] = 'allappointments';
     if ($subpage = 'allappointments') {

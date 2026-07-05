@@ -392,7 +392,7 @@ class scheduler_teachername_field extends scheduler_export_field {
      * @return string the value of this field for the given data
      */
     public function get_value(slot $slot, $appointment) {
-        return fullname($slot->teacher);
+        return implode(', ', array_map('fullname', $slot->get_teachers()));
     }
 
 }

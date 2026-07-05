@@ -60,17 +60,22 @@ class send_reminders extends \core\task\scheduled_task {
         $slots = $DB->get_records_select('scheduler_slots', $select, array($date, $date), 'starttime');
 
         foreach ($slots as $slot) {
-            // Get teacher record.
-            $teacher = $DB->get_record('user', array('id' => $slot->teacherid));
-
             // Get scheduler, slot and course.
             $scheduler = \mod_scheduler\model\scheduler::load_by_id($slot->schedulerid);
             $slotm = $scheduler->get_slot($slot->id);
             $course = $scheduler->get_courserec();
+            // The recipient of a reminder is the student, so send one message per student,
+            // using the first teacher of the slot as the sender.
+            $teachers = $slotm->get_teachers();
+            $teacher = reset($teachers);
 
             // Mark as sent (Do this first for safe fallback in case of an exception).
             $slot->emaildate = -1;
             $DB->update_record('scheduler_slots', $slot);
+
+            if (!$teacher) {
+                continue; // No teacher assigned to the slot, nobody to send on behalf of.
+            }
 
             // Send reminder to all students in the slot.
             foreach ($slotm->get_appointments() as $appointment) {

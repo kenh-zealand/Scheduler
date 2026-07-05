@@ -145,7 +145,7 @@ class slot_test extends \advanced_testcase {
         $scheduler = scheduler::load_by_id($this->schedulerid);
         $slot = $scheduler->create_slot();
 
-        $slot->teacherid = $this->getDataGenerator()->create_user()->id;
+        $slot->set_teacherids([$this->getDataGenerator()->create_user()->id]);
         $slot->starttime = time();
         $slot->duration = 60;
 
@@ -293,6 +293,53 @@ class slot_test extends \advanced_testcase {
         }
         $this->assert_event_absent($this->teacherid, $newstart);
 
+    }
+
+    /**
+     * Test that a slot can have several teachers assigned, and that calendar events
+     * are created for all of them.
+     *
+     * @covers \mod_scheduler\model\scheduler::load_by_id
+     * @covers \mod_scheduler\model\slot::set_teacherids
+     * @covers \mod_scheduler\model\slot::get_teacherids
+     * @covers \mod_scheduler\model\slot::get_teachers
+     * @covers \mod_scheduler\model\slot::is_teacher
+     */
+    public function test_multiple_teachers() {
+
+        $scheduler = scheduler::load_by_id($this->schedulerid);
+        $slot = $scheduler->create_slot();
+
+        $teacher1 = $this->getDataGenerator()->create_user()->id;
+        $teacher2 = $this->getDataGenerator()->create_user()->id;
+        $otherteacher = $this->getDataGenerator()->create_user()->id;
+
+        $slot->set_teacherids([$teacher1, $teacher2]);
+        $slot->starttime = time();
+        $slot->duration = 60;
+
+        $newapp = $slot->create_appointment();
+        $newapp->studentid = $this->getDataGenerator()->create_user()->id;
+
+        $slot->save();
+
+        $this->assertEqualsCanonicalizing([$teacher1, $teacher2], $slot->get_teacherids());
+        $this->assertEqualsCanonicalizing([$teacher1, $teacher2], array_keys($slot->get_teachers()));
+        $this->assertTrue($slot->is_teacher($teacher1));
+        $this->assertTrue($slot->is_teacher($teacher2));
+        $this->assertFalse($slot->is_teacher($otherteacher));
+
+        $this->assert_event_exists($teacher1, $slot->starttime, "Meeting with your Student");
+        $this->assert_event_exists($teacher2, $slot->starttime, "Meeting with your Student");
+        $this->assert_event_absent($otherteacher, $slot->starttime);
+
+        // Replacing the set of teachers removes the calendar event for the teacher no longer assigned.
+        $slot->set_teacherids([$teacher1]);
+        $slot->save();
+
+        $this->assertEqualsCanonicalizing([$teacher1], $slot->get_teacherids());
+        $this->assert_event_exists($teacher1, $slot->starttime, "Meeting with your Student");
+        $this->assert_event_absent($teacher2, $slot->starttime);
     }
 
     /**

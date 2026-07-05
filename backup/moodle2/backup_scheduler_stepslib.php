@@ -52,9 +52,13 @@ class backup_scheduler_activity_structure_step extends backup_activity_structure
         $slots = new backup_nested_element('slots');
 
         $slot = new backup_nested_element('slot', array('id'), array(
-            'starttime', 'duration', 'teacherid', 'appointmentlocation',
+            'starttime', 'duration', 'appointmentlocation',
             'timemodified', 'notes', 'notesformat', 'exclusivity',
             'emaildate', 'hideuntil'));
+
+        $teachers = new backup_nested_element('teachers');
+
+        $teacher = new backup_nested_element('teacher', array('id'), array('teacherid'));
 
         $appointments = new backup_nested_element('appointments');
 
@@ -68,6 +72,9 @@ class backup_scheduler_activity_structure_step extends backup_activity_structure
         $scheduler->add_child($slots);
         $slots->add_child($slot);
 
+        $slot->add_child($teachers);
+        $teachers->add_child($teacher);
+
         $slot->add_child($appointments);
         $appointments->add_child($appointment);
 
@@ -78,6 +85,7 @@ class backup_scheduler_activity_structure_step extends backup_activity_structure
         // Include appointments only if we back up user information.
         if ($userinfo) {
             $slot->set_source_table('scheduler_slots', array('schedulerid' => backup::VAR_PARENTID));
+            $teacher->set_source_table('scheduler_slot_teacher', array('slotid' => backup::VAR_PARENTID));
             $appointment->set_source_table('scheduler_appointment', array('slotid' => backup::VAR_PARENTID));
         }
 
@@ -85,7 +93,7 @@ class backup_scheduler_activity_structure_step extends backup_activity_structure
         $scheduler->annotate_ids('scale', 'scale');
 
         if ($userinfo) {
-            $slot->annotate_ids('user', 'teacherid');
+            $teacher->annotate_ids('user', 'teacherid');
             $appointment->annotate_ids('user', 'studentid');
         }
 

@@ -321,5 +321,43 @@ class permissions_test extends \advanced_testcase {
 
     }
 
+    /**
+     * Tests permissions on a slot that has several teachers assigned (co-teaching).
+     *
+     * @coversNothing
+     */
+    public function test_permissions_with_multiple_teachers_per_slot() {
+
+        $dg = $this->getDataGenerator();
+
+        // A third, unrelated nonediting teacher who is not assigned to the co-taught slot.
+        $otherteacher = $dg->create_user()->id;
+        $dg->enrol_user($otherteacher, $this->courseid, 'teacher');
+
+        $slot = $this->scheduler->create_slot();
+        $slot->set_teacherids([$this->edteacher, $this->nonedteacher]);
+        $slot->starttime = time() + 30 * DAYSECS;
+        $slot->duration = 30;
+        $appointment = $slot->create_appointment();
+        $appointment->studentid = $this->students[0];
+        $appointment->attended = 0;
+        $slot->save();
+
+        foreach ([$this->edteacher, $this->nonedteacher] as $assignedteacher) {
+            $p = new scheduler_permissions($this->context, $assignedteacher);
+            $this->assertTrue($p->teacher_can_see_slot($slot), "Assigned teacher $assignedteacher should see the slot");
+            $this->assertTrue($p->can_edit_slot($slot), "Assigned teacher $assignedteacher should be able to edit the slot");
+        }
+
+        $appointments = array_values($slot->get_appointments());
+        $p = new scheduler_permissions($this->context, $this->nonedteacher);
+        $this->assertTrue($p->can_see_appointment($appointments[0]));
+
+        // A nonediting teacher who is not one of the assigned teachers must not get access.
+        $p = new scheduler_permissions($this->context, $otherteacher);
+        $this->assertFalse($p->teacher_can_see_slot($slot), "Unrelated teacher should not see the slot");
+        $this->assertFalse($p->can_edit_slot($slot), "Unrelated teacher should not be able to edit the slot");
+        $this->assertFalse($p->can_see_appointment($appointments[0]));
+    }
 
 }

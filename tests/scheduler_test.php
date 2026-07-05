@@ -204,7 +204,7 @@ class scheduler_test extends \advanced_testcase {
         $scheduler = scheduler::load_by_coursemodule_id($this->moduleid);
 
         $newslot = $scheduler->create_slot();
-        $newslot->teacherid = $this->getDataGenerator()->create_user()->id;
+        $newslot->set_teacherids([$this->getDataGenerator()->create_user()->id]);
         $newslot->starttime = time() + MINSECS;
         $newslot->duration = 10;
 
@@ -213,6 +213,65 @@ class scheduler_test extends \advanced_testcase {
 
         $scheduler->save();
 
+    }
+
+    /**
+     * Test querying by teacher when slots have several teachers assigned.
+     *
+     * @covers \mod_scheduler\model\scheduler::get_teachers
+     * @covers \mod_scheduler\model\scheduler::count_slots_for_teacher
+     * @covers \mod_scheduler\model\scheduler::get_slots_for_teacher
+     * @covers \mod_scheduler\model\scheduler::get_conflicts
+     */
+    public function test_multiple_teachers_queries() {
+
+        $scheduler = scheduler::load_by_coursemodule_id($this->moduleid);
+
+        $teacher1 = $this->getDataGenerator()->create_user()->id;
+        $teacher2 = $this->getDataGenerator()->create_user()->id;
+
+        $starttime = time() + 20 * DAYSECS;
+        $lateroffset = 2 * HOURSECS;
+
+        // A slot taught by both teachers together.
+        $sharedslot = $scheduler->create_slot();
+        $sharedslot->set_teacherids([$teacher1, $teacher2]);
+        $sharedslot->starttime = $starttime;
+        $sharedslot->duration = 30;
+        $sharedslot->save();
+
+        // A slot taught only by teacher2, well after the shared slot (no time overlap between the two).
+        $soloslot = $scheduler->create_slot();
+        $soloslot->set_teacherids([$teacher2]);
+        $soloslot->starttime = $starttime + $lateroffset;
+        $soloslot->duration = 30;
+        $soloslot->save();
+
+        $teachers = $scheduler->get_teachers();
+        $this->assertArrayHasKey($teacher1, $teachers);
+        $this->assertArrayHasKey($teacher2, $teachers);
+
+        $this->assertEquals(1, $scheduler->count_slots_for_teacher($teacher1));
+        $this->assertEquals(2, $scheduler->count_slots_for_teacher($teacher2));
+
+        $slotsforteacher1 = $scheduler->get_slots_for_teacher($teacher1);
+        $this->assertEquals(1, count($slotsforteacher1));
+        $this->assertEquals($sharedslot->get_id(), reset($slotsforteacher1)->get_id());
+
+        // A candidate slot at the same time as $soloslot, requested for teacher1: no conflict, since
+        // teacher1 only teaches the shared slot, which is at a different (non-overlapping) time.
+        $conflicts = $scheduler->get_conflicts($starttime + $lateroffset, $starttime + $lateroffset + 30 * MINSECS,
+                        [$teacher1], 0, SCHEDULER_ALL);
+        $this->assertEquals(0, count($conflicts));
+
+        // The same candidate time range, requested for teacher2: conflicts with $soloslot.
+        $conflicts = $scheduler->get_conflicts($starttime + $lateroffset, $starttime + $lateroffset + 30 * MINSECS,
+                        [$teacher2], 0, SCHEDULER_ALL);
+        $this->assertEquals(1, count($conflicts));
+
+        // A candidate slot at the same time as the shared slot: conflicts for both teacher1 and teacher2.
+        $conflicts = $scheduler->get_conflicts($starttime, $starttime + 30 * MINSECS, [$teacher1, $teacher2], 0, SCHEDULER_ALL);
+        $this->assertEquals(1, count($conflicts));
     }
 
     /**

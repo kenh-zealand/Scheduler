@@ -293,8 +293,14 @@ class scheduler extends mvc_record_model {
     public function get_last_location($user) {
         global $DB;
 
-        $conds = array('schedulerid' => $this->data->id, 'teacherid' => $user->id);
-        $recs = $DB->get_records('scheduler_slots', $conds, 'timemodified DESC', 'id,appointmentlocation', 0, 1);
+        $sql = "SELECT s.id, s.appointmentlocation
+                  FROM {scheduler_slots} s
+                 WHERE s.schedulerid = :schedulerid
+                       AND EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st
+                                    WHERE st.slotid = s.id AND st.teacherid = :teacherid)
+              ORDER BY s.timemodified DESC";
+        $params = array('schedulerid' => $this->data->id, 'teacherid' => $user->id);
+        $recs = $DB->get_records_sql($sql, $params, 0, 1);
         $lastlocation = '';
         if ($recs) {
             foreach ($recs as $rec) {
@@ -582,6 +588,21 @@ class scheduler extends mvc_record_model {
             $slot->load_record($slotrecord);
             $slots[] = $slot;
         }
+
+        // Batch-fetch the teacher assignments for all slots in one query,
+        // instead of one query per slot when each list is loaded lazily.
+        if ($slots) {
+            list($insql, $inparams) = $DB->get_in_or_equal(array_keys($slotdata));
+            $teacherrecs = $DB->get_records_select('scheduler_slot_teacher', "slotid $insql", $inparams);
+            $recsbyslot = array();
+            foreach ($teacherrecs as $rec) {
+                $recsbyslot[$rec->slotid][$rec->id] = $rec;
+            }
+            foreach ($slots as $slot) {
+                $slotid = $slot->get_id();
+                $slot->preload_teachers(isset($recsbyslot[$slotid]) ? $recsbyslot[$slotid] : array());
+            }
+        }
         return $slots;
     }
 
@@ -756,7 +777,9 @@ class scheduler extends mvc_record_model {
                     $groupids[] = $group->id;
                 }
                 list($sqlin, $paramsin) = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
-                $subquery = "SELECT 1 FROM {groups_members} gm WHERE gm.userid = s.teacherid AND gm.groupid $sqlin";
+                $subquery = "SELECT 1 FROM {scheduler_slot_teacher} st
+                              JOIN {groups_members} gm ON gm.userid = st.teacherid
+                             WHERE st.slotid = s.id AND gm.groupid $sqlin";
                 $subcond .= " AND EXISTS ($subquery)";
                 $params = array_merge($params, $paramsin);
             } else {
@@ -764,7 +787,7 @@ class scheduler extends mvc_record_model {
             }
         }
         $wherecond .= " AND ($subcond)";
-        $order = 's.starttime ASC, s.duration ASC, s.teacherid';
+        $order = 's.starttime ASC, s.duration ASC';
         $slots = $this->fetch_slots($wherecond, '', $params, '', '', $order);
 
         return $slots;
@@ -844,11 +867,14 @@ class scheduler extends mvc_record_model {
         $wheres = array();
         $params = array();
         if ($teacherid > 0) {
-            $wheres[] = "teacherid = :tid";
+            $wheres[] = "EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st
+                                  WHERE st.slotid = s.id AND st.teacherid = :tid)";
             $params['tid'] = $teacherid;
         }
         if ($groupid > 0) {
-            $wheres[] = "EXISTS (SELECT 1 FROM {groups_members} gm WHERE gm.groupid = :gid AND gm.userid = s.teacherid)";
+            $wheres[] = "EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st
+                                  JOIN {groups_members} gm ON gm.userid = st.teacherid
+                                 WHERE st.slotid = s.id AND gm.groupid = :gid)";
             $params['gid'] = $groupid;
         }
         if ($timerange === true || $timerange == 2) {
@@ -885,7 +911,7 @@ class scheduler extends mvc_record_model {
      */
     public function get_slots_for_teacher($teacherid, $groupid = 0, $limitfrom = '', $limitnum = '', $timerange = 0) {
         list($where, $params) = $this->slots_for_teacher_cond($teacherid, $groupid, $timerange);
-        return $this->fetch_slots($where, '', $params, $limitfrom, $limitnum, 's.starttime ASC, s.duration ASC, s.teacherid');
+        return $this->fetch_slots($where, '', $params, $limitfrom, $limitnum, 's.starttime ASC, s.duration ASC');
     }
 
     /**
@@ -899,7 +925,7 @@ class scheduler extends mvc_record_model {
      */
     public function get_slots_for_group($groupid, $limitfrom = '', $limitnum = '', $timerange = 0) {
         list($where, $params) = $this->slots_for_teacher_cond(0, $groupid, $timerange);
-        return $this->fetch_slots($where, '', $params, $limitfrom, $limitnum, 's.starttime ASC, s.duration ASC, s.teacherid');
+        return $this->fetch_slots($where, '', $params, $limitfrom, $limitnum, 's.starttime ASC, s.duration ASC');
     }
 
 
@@ -910,14 +936,14 @@ class scheduler extends mvc_record_model {
      *
      * @param int $starttime the start of time slot as a timestamp
      * @param int $endtime end of time slot as a timestamp
-     * @param int $teacher the id of the teacher constraint, or 0 for "all teachers"
+     * @param int|int[] $teacherids the id(s) of the teacher constraint, or 0/empty array for "all teachers"
      * @param int $student the id of the student constraint, or 0 for "all students"
      * @param int $others selects where to search for conflicts, [SCHEDULER_SELF, SCHEDULER_OTHERS, SCHEDULER_ALL]
      * @param int $excludeslot exclude slot with this id (useful to exclude present slot when saving)
      * @uses $DB
      * @return array conflicting slots
      */
-    public function get_conflicts($starttime, $endtime, $teacher = 0, $student = 0,
+    public function get_conflicts($starttime, $endtime, $teacherids = array(), $student = 0,
                            $others = SCHEDULER_SELF, $excludeslot = 0) {
         global $DB;
 
@@ -938,9 +964,15 @@ class scheduler extends mvc_record_model {
             default:
                 $schedulerscope = '';
         }
-        if ($teacher != 0) {
-            $teacherscope = "sl.teacherid = :teacherid AND ";
-            $params['teacherid'] = $teacher;
+        $teacherids = (array) $teacherids;
+        $teacherids = array_filter($teacherids, function($tid) {
+            return $tid != 0;
+        });
+        if ($teacherids) {
+            list($teachersql, $teacherparams) = $DB->get_in_or_equal($teacherids, SQL_PARAMS_NAMED, 'tid');
+            $teacherscope = "EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st
+                                      WHERE st.slotid = sl.id AND st.teacherid $teachersql) AND ";
+            $params = array_merge($params, $teacherparams);
         } else {
             $teacherscope = "";
         }
@@ -1082,9 +1114,10 @@ class scheduler extends mvc_record_model {
     public function get_teachers() {
         global $DB;
         $sql = "SELECT DISTINCT u.*
-                  FROM {scheduler_slots} s, {user} u
-                 WHERE s.teacherid = u.id
-                       AND schedulerid = ?";
+                  FROM {scheduler_slots} s
+                  JOIN {scheduler_slot_teacher} st ON st.slotid = s.id
+                  JOIN {user} u ON u.id = st.teacherid
+                 WHERE s.schedulerid = ?";
         $teachers = $DB->get_records_sql($sql, array($this->id));
         return $teachers;
     }
@@ -1241,6 +1274,7 @@ class scheduler extends mvc_record_model {
         $todelete = $DB->get_records_sql($sql, array($now), 0, 1000);
         if ($todelete) {
             list($usql, $params) = $DB->get_in_or_equal(array_keys($todelete));
+            $DB->delete_records_select('scheduler_slot_teacher', " slotid $usql ", $params);
             $DB->delete_records_select('scheduler_slots', " id $usql ", $params);
         }
     }

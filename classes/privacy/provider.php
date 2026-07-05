@@ -63,7 +63,6 @@ class provider implements
         $collection->add_database_table(
             'scheduler_slots',
             [
-                'teacherid' => 'privacy:metadata:scheduler_slots:teacherid',
                 'starttime' => 'privacy:metadata:scheduler_slots:starttime',
                 'duration'  => 'privacy:metadata:scheduler_slots:duration',
                 'appointmentlocation' => 'privacy:metadata:scheduler_slots:appointmentlocation',
@@ -73,6 +72,13 @@ class provider implements
                  // The fields "timemodified", "emaildate" and "hideuntil" do not contain personal data.
             ],
             'privacy:metadata:scheduler_slots'
+        );
+        $collection->add_database_table(
+            'scheduler_slot_teacher',
+            [
+                'teacherid' => 'privacy:metadata:scheduler_slot_teacher:teacherid',
+            ],
+            'privacy:metadata:scheduler_slot_teacher'
         );
         $collection->add_database_table(
             'scheduler_appointment',
@@ -113,7 +119,8 @@ class provider implements
             INNER JOIN {modules} m ON m.id = cm.module AND m.name = :modname
             INNER JOIN {scheduler} s ON s.id = cm.instance
             INNER JOIN {scheduler_slots} t ON t.schedulerid = s.id
-                 WHERE t.teacherid = :userid";
+            INNER JOIN {scheduler_slot_teacher} st ON st.slotid = t.id
+                 WHERE st.teacherid = :userid";
 
         $params = [
             'modname'       => 'scheduler',
@@ -158,11 +165,12 @@ class provider implements
         }
 
         // Fetch teachers.
-        $sql = "SELECT t.teacherid
+        $sql = "SELECT st.teacherid
                   FROM {course_modules} cm
             INNER JOIN {modules} m ON m.id = cm.module AND m.name = :modname
             INNER JOIN {scheduler} s ON s.id = cm.instance
             INNER JOIN {scheduler_slots} t ON t.schedulerid = s.id
+            INNER JOIN {scheduler_slot_teacher} st ON st.slotid = t.id
                  WHERE cm.id = :cmid";
 
         $params = [
@@ -238,7 +246,7 @@ class provider implements
 
         list($contextsql, $contextparams) = $DB->get_in_or_equal($contextlist->get_contextids(), SQL_PARAMS_NAMED);
         $sql = "SELECT cm.id AS cmid, s.name AS schedulername, s.id as schedulerid, cm.course AS courseid,
-                t.id as slotid, t.teacherid, t.starttime, t.duration,
+                t.id as slotid, t.starttime, t.duration,
                 t.appointmentlocation, t.notes, t.notesformat, t.exclusivity,
                 a.id as appointmentid,
                 a.studentid, a.attended, a.grade,
@@ -252,7 +260,8 @@ class provider implements
                 JOIN {scheduler_slots} t ON t.schedulerid = s.id
                 JOIN {scheduler_appointment} a ON a.slotid = t.id
                 WHERE ctx.id {$contextsql} AND ctx.contextlevel = :contextlevel
-                AND t.teacherid = :userid1 OR a.studentid = :userid2
+                AND (EXISTS (SELECT 1 FROM {scheduler_slot_teacher} st WHERE st.slotid = t.id AND st.teacherid = :userid1)
+                     OR a.studentid = :userid2)
                 ORDER BY cm.id, t.id, a.id";
         $rs = $DB->get_recordset_sql($sql, $contextparams + ['contextlevel' => CONTEXT_MODULE,
                 'modname' => 'scheduler', 'userid1' => $user->id, 'userid2' => $user->id]);
@@ -316,14 +325,17 @@ class provider implements
      * @param \stdClass $record
      */
     protected static function export_slot($context, $user, $record) {
+        global $DB;
         if (!$record) {
             return;
         }
         $slotarea = ['slot '.$record->slotid];
         $wrc = writer::with_context($context);
 
+        $teacherids = $DB->get_fieldset_select('scheduler_slot_teacher', 'teacherid', 'slotid = ?', [$record->slotid]);
+
         $data = [
-            'teacherid' => transform::user($record->teacherid),
+            'teacherids' => array_map([transform::class, 'user'], $teacherids),
             'starttime' => transform::datetime($record->starttime),
             'duration'  => $record->duration,
             'appointmentlocation' => format_string($record->appointmentlocation),
@@ -346,13 +358,15 @@ class provider implements
      * @param \stdClass $record
      */
     protected static function export_appointment($context, $scheduler, $user, $record) {
+        global $DB;
         if (!$record) {
             return;
         }
         $wrc = writer::with_context($context);
         $apparea = ['slot '.$record->slotid, 'appointment '.$record->appointmentid];
 
-        $revealteachernote = ($user->id == $record->teacherid) ||
+        $revealteachernote = $DB->record_exists('scheduler_slot_teacher',
+                                ['slotid' => $record->slotid, 'teacherid' => $user->id]) ||
                              get_config('mod_scheduler', 'revealteachernotes');
 
         $data = [

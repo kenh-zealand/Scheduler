@@ -95,7 +95,7 @@ class scheduler_slot_table implements renderable {
         $slot->location = $slotmodel->appointmentlocation;
         $slot->slotnote = $slotmodel->notes;
         $slot->slotnoteformat = $slotmodel->notesformat;
-        $slot->teacher = $slotmodel->get_teacher();
+        $slot->teachers = $slotmodel->get_teachers();
         $slot->appointmentid = $appointmentmodel->id;
         if ($this->scheduler->uses_appointmentnotes()) {
             $slot->appointmentnote = $appointmentmodel->appointmentnote;
@@ -269,7 +269,7 @@ class scheduler_slot_booker implements renderable {
         $slot->bookedbyme = $bookedbyme;
         $slot->canbook = $canbook;
         $slot->groupinfo = $groupinfo;
-        $slot->teacher = $slotmodel->get_teacher();
+        $slot->teachers = $slotmodel->get_teachers();
         $slot->otherstudents = $otherstudents;
 
         $this->slots[] = $slot;
@@ -425,7 +425,7 @@ class scheduler_slot_manager implements renderable {
         $slot->starttime = $slotmodel->starttime;
         $slot->endtime = $slotmodel->endtime;
         $slot->location = $slotmodel->appointmentlocation;
-        $slot->teacher = $slotmodel->get_teacher();
+        $slot->teachers = $slotmodel->get_teachers();
         $slot->students = $students;
         $slot->editable = $editable;
         $slot->isattended = $slotmodel->is_attended();

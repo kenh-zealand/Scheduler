@@ -267,6 +267,21 @@ class mod_scheduler_renderer extends plugin_renderer_base {
     }
 
     /**
+     * Produce HTML code for links to the profiles of a number of users (e.g., all teachers of a slot).
+     *
+     * @param scheduler $scheduler the scheduler in whose context the links are
+     * @param stdClass[] $users the users to link to
+     * @return string HTML code of the comma-separated links
+     */
+    public function user_profile_links(scheduler $scheduler, array $users) {
+        $links = array();
+        foreach ($users as $user) {
+            $links[] = $this->user_profile_link($scheduler, $user);
+        }
+        return implode(', ', $links);
+    }
+
+    /**
      * Produce HTML code for a link to a user's appointment.
      * That is, the full name of the user is displayed with a link to a given appointment.
      *
@@ -456,7 +471,7 @@ class mod_scheduler_renderer extends plugin_renderer_base {
             }
 
             if ($slottable->showslot) {
-                $rowdata[] = $this->user_profile_link($slottable->scheduler, $slot->teacher);
+                $rowdata[] = $this->user_profile_links($slottable->scheduler, $slot->teachers);
             }
 
             if ($slottable->showslot && $slottable->showlocation) {
@@ -650,7 +665,7 @@ class mod_scheduler_renderer extends plugin_renderer_base {
             $rowdata[] = $this->format_notes($slot->notes, $slot->notesformat, $booker->scheduler->get_context(),
                                              'slotnote', $slot->slotid);
 
-            $rowdata[] = $this->user_profile_link($booker->scheduler, $slot->teacher);
+            $rowdata[] = $this->user_profile_links($booker->scheduler, $slot->teachers);
 
             $groupinfo = $slot->bookedbyme ? get_string('complete', 'scheduler') : $slot->groupinfo;
             if ($slot->otherstudents) {
@@ -790,7 +805,7 @@ class mod_scheduler_renderer extends plugin_renderer_base {
             $rowdata[] = $this->render($slot->students);
 
             if ($slotman->showteacher) {
-                $rowdata[] = $this->user_profile_link($slotman->scheduler, $slot->teacher);
+                $rowdata[] = $this->user_profile_links($slotman->scheduler, $slot->teachers);
             }
 
             $actions = '';
@@ -995,7 +1010,7 @@ class mod_scheduler_renderer extends plugin_renderer_base {
 
             $row = new html_table_row();
             $cell1 = new html_table_cell($ai->scheduler->get_teacher_name());
-            $cell2 = new html_table_cell(fullname($ai->slot->get_teacher()));
+            $cell2 = new html_table_cell(implode(', ', array_map('fullname', $ai->slot->get_teachers())));
             $row->cells = array($cell1, $cell2);
             $t->data[] = $row;
 
